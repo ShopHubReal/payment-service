@@ -1,0 +1,46 @@
+"""Configuration management for Payment Service."""
+import os
+from typing import Optional
+from pydantic_settings import BaseSettings
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables."""
+
+    # Service
+    SERVICE_NAME: str = "payment-service"
+    SERVICE_PORT: int = 8005
+    DEBUG: bool = False
+
+    # Database
+    DATABASE_URL: str = os.getenv(
+        "DATABASE_URL",
+        "postgresql://postgres:postgres@localhost:5432/payments_db"
+    )
+
+    # Stripe
+    STRIPE_SECRET_KEY: str = os.getenv("STRIPE_SECRET_KEY", "sk_test_placeholder")
+    STRIPE_WEBHOOK_SECRET: Optional[str] = os.getenv("STRIPE_WEBHOOK_SECRET", None)
+
+    # RabbitMQ
+    RABBITMQ_URL: str = os.getenv(
+        "RABBITMQ_URL",
+        "amqp://guest:guest@localhost:5672/"
+    )
+    RABBITMQ_EXCHANGE: str = "payments"
+
+    # Auth Service
+    AUTH_SERVICE_URL: str = os.getenv(
+        "AUTH_SERVICE_URL",
+        "http://auth-service:8006"
+    )
+
+    # Logging
+    LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO")
+
+    class Config:
+        case_sensitive = True
+        env_file = ".env"
+
+
+settings = Settings()
