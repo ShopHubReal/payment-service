@@ -3,6 +3,7 @@ from pydantic import BaseModel, Field, UUID4
 from typing import Optional, List
 from decimal import Decimal
 from datetime import datetime
+from uuid import UUID
 
 
 class ChargeRequest(BaseModel):
@@ -59,16 +60,18 @@ class PaymentResponse(BaseModel):
 
 
 class RefundRequest(BaseModel):
-    """Request to refund a payment."""
+    """Request to reverse a payment transaction."""
 
-    amount: Optional[Decimal] = Field(None, gt=0, decimal_places=2, description="Amount to refund (None = full refund)")
-    reason: str = Field(..., min_length=1, max_length=500)
+    transaction_ref: UUID = Field(..., description="UUID of the payment to reverse")
+    reversal_amount_cents: Optional[int] = Field(None, gt=0, description="Amount to reverse in cents (None = full reversal)")
+    reversal_notes: str = Field(..., min_length=1, max_length=500, description="Notes explaining the reversal")
 
     class Config:
         json_schema_extra = {
             "example": {
-                "amount": "99.99",
-                "reason": "Customer requested refund due to product defect"
+                "transaction_ref": "123e4567-e89b-12d3-a456-426614174000",
+                "reversal_amount_cents": 9999,
+                "reversal_notes": "Customer requested refund due to product defect"
             }
         }
 

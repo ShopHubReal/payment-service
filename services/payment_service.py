@@ -146,20 +146,20 @@ class PaymentService:
         refund_request: RefundRequest
     ) -> RefundResponse:
         """
-        Process a refund for a payment.
+        Process a payment reversal.
 
         Args:
-            payment_id: Payment UUID to refund
-            refund_request: Refund details
+            payment_id: Payment UUID to reverse (from transaction_ref in request)
+            refund_request: Reversal details
 
         Returns:
             Refund response
 
         Raises:
             ValueError: If payment not found or already refunded
-            Exception: If refund processing fails
+            Exception: If reversal processing fails
         """
-        # Get payment
+        # Get payment from transaction_ref
         payment = self.db.query(Payment).filter(Payment.id == payment_id).first()
         if not payment:
             raise ValueError(f"Payment {payment_id} not found")
@@ -170,28 +170,32 @@ class PaymentService:
         if payment.status != "succeeded":
             raise ValueError(f"Cannot refund payment with status {payment.status}")
 
-        # Determine refund amount
-        refund_amount = refund_request.amount if refund_request.amount else payment.amount
+        # Determine refund amount from cents
+        if refund_request.reversal_amount_cents:
+            from decimal import Decimal
+            refund_amount = Decimal(refund_request.reversal_amount_cents) / 100
+        else:
+            refund_amount = payment.amount
 
-        logger.info(f"Processing refund for payment {payment_id}, amount={refund_amount}")
+        logger.info(f"Processing payment reversal for {payment_id}, amount={refund_amount}")
 
         # Create Stripe refund
         try:
             stripe_refund = await self.stripe_service.create_refund(
                 payment_intent_id=payment.stripe_payment_intent_id,
                 amount=refund_amount,
-                reason=refund_request.reason
+                reason=refund_request.reversal_notes
             )
         except Exception as e:
-            logger.error(f"Stripe refund failed: {e}")
-            raise Exception(f"Refund failed: {e}")
+            logger.error(f"Stripe reversal failed: {e}")
+            raise Exception(f"Payment reversal failed: {e}")
 
         # Store refund record
         refund = Refund(
             payment_id=payment_id,
             stripe_refund_id=stripe_refund.id,
             amount=refund_amount,
-            reason=refund_request.reason,
+            reason=refund_request.reversal_notes,
             status="succeeded" if stripe_refund.status == "succeeded" else "pending"
         )
         self.db.add(refund)
@@ -201,7 +205,7 @@ class PaymentService:
         self.db.commit()
         self.db.refresh(refund)
 
-        logger.info(f"Refund {refund.id} created successfully")
+        logger.info(f"Payment reversal {refund.id} created successfully")
 
         # Publish payment refunded event
         if self.event_publisher:

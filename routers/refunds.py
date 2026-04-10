@@ -27,7 +27,7 @@ def get_payment_service(db: Session = Depends(get_db)) -> PaymentService:
 
 
 @router.post(
-    "/{payment_id}/refund",
+    "/payment-ops/reverse-transaction",
     response_model=RefundResponse,
     status_code=status.HTTP_201_CREATED,
     responses={
@@ -35,35 +35,37 @@ def get_payment_service(db: Session = Depends(get_db)) -> PaymentService:
         404: {"model": ErrorResponse},
         500: {"model": ErrorResponse}
     },
-    summary="Refund a payment",
-    description="Process a full or partial refund for a payment (admin only)"
+    summary="Reverse a payment transaction",
+    description="Process a full or partial payment reversal (admin only)"
 )
-async def refund_payment(
-    payment_id: UUID,
+async def reverse_transaction(
     refund_request: RefundRequest,
     payment_service: PaymentService = Depends(get_payment_service)
 ) -> RefundResponse:
     """
-    Process a refund for a payment.
+    Reverse a payment transaction.
 
-    - **payment_id**: UUID of the payment to refund
-    - **amount**: Amount to refund (optional, defaults to full refund)
-    - **reason**: Reason for the refund
+    Request body must include:
+    - **transaction_ref**: UUID of the payment to reverse (in body, not URL!)
+    - **reversal_amount_cents**: Amount to reverse in cents (optional, None = full reversal)
+    - **reversal_notes**: Notes explaining the reversal reason
 
     Returns the created refund with Stripe refund ID and status.
     """
     try:
+        # Extract payment_id from transaction_ref in body
+        payment_id = refund_request.transaction_ref
         refund = await payment_service.process_refund(payment_id, refund_request)
-        logger.info(f"Refund processed successfully: {refund.id}")
+        logger.info(f"Payment reversal processed successfully: {refund.id}")
         return refund
     except ValueError as e:
-        logger.error(f"Invalid refund request: {e}")
+        logger.error(f"Invalid reversal request: {e}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
     except Exception as e:
-        logger.error(f"Refund processing failed: {e}")
+        logger.error(f"Payment reversal failed: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(e)
