@@ -18,9 +18,9 @@ class Settings(BaseSettings):
         "postgresql://postgres:postgres@localhost:5432/payments_db"
     )
 
-    # Database Connection Pool Settings (increased for peak traffic handling)
-    DB_POOL_SIZE: int = int(os.getenv("DB_POOL_SIZE", "15"))
-    DB_MAX_OVERFLOW: int = int(os.getenv("DB_MAX_OVERFLOW", "25"))
+    # Database Connection Pool Settings (conservative defaults for stability)
+    DB_POOL_SIZE: int = int(os.getenv("DB_POOL_SIZE", "5"))
+    DB_MAX_OVERFLOW: int = int(os.getenv("DB_MAX_OVERFLOW", "10"))
     DB_POOL_TIMEOUT: int = int(os.getenv("DB_POOL_TIMEOUT", "30"))
     DB_POOL_RECYCLE: int = int(os.getenv("DB_POOL_RECYCLE", "3600"))
 
