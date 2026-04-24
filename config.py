@@ -18,11 +18,12 @@ class Settings(BaseSettings):
         "postgresql://postgres:postgres@localhost:5432/payments_db"
     )
 
-    # Database Connection Pool Settings (conservative defaults for stability)
-    DB_POOL_SIZE: int = int(os.getenv("DB_POOL_SIZE", "5"))
-    DB_MAX_OVERFLOW: int = int(os.getenv("DB_MAX_OVERFLOW", "10"))
+    # Database Connection Pool Settings (ultra-conservative for production stability)
+    # Reduced from previous values after INC-6e6288b6dac3 pool exhaustion incident
+    DB_POOL_SIZE: int = min(int(os.getenv("DB_POOL_SIZE", "3")), 8)  # Cap at 8 to prevent exhaustion
+    DB_MAX_OVERFLOW: int = min(int(os.getenv("DB_MAX_OVERFLOW", "5")), 12)  # Cap at 12 to prevent exhaustion
     DB_POOL_TIMEOUT: int = int(os.getenv("DB_POOL_TIMEOUT", "30"))
-    DB_POOL_RECYCLE: int = int(os.getenv("DB_POOL_RECYCLE", "3600"))
+    DB_POOL_RECYCLE: int = int(os.getenv("DB_POOL_RECYCLE", "1800"))  # More frequent recycling (30min)
 
     # Stripe
     STRIPE_SECRET_KEY: str = os.getenv("STRIPE_SECRET_KEY", "sk_test_placeholder")

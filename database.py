@@ -88,16 +88,16 @@ def validate_pool_configuration():
     pool_timeout = settings.DB_POOL_TIMEOUT
     pool_recycle = settings.DB_POOL_RECYCLE
 
-    # Validate pool size ranges
+    # Validate pool size ranges - stricter limits after INC-6e6288b6dac3
     if pool_size < 1:
         raise ValueError(f"DB_POOL_SIZE ({pool_size}) must be at least 1")
-    if pool_size > 20:
-        logger.warning(f"DB_POOL_SIZE ({pool_size}) is high and may cause resource exhaustion")
+    if pool_size > 8:
+        raise ValueError(f"DB_POOL_SIZE ({pool_size}) exceeds maximum allowed value of 8 (post-incident safety limit)")
 
     if max_overflow < 0:
         raise ValueError(f"DB_MAX_OVERFLOW ({max_overflow}) cannot be negative")
-    if max_overflow > 30:
-        logger.warning(f"DB_MAX_OVERFLOW ({max_overflow}) is very high and may cause resource exhaustion")
+    if max_overflow > 12:
+        raise ValueError(f"DB_MAX_OVERFLOW ({max_overflow}) exceeds maximum allowed value of 12 (post-incident safety limit)")
 
     # Validate timeout settings
     if pool_timeout < 5:
@@ -110,8 +110,8 @@ def validate_pool_configuration():
         logger.warning(f"DB_POOL_RECYCLE ({pool_recycle}) is low and may cause frequent reconnections")
 
     total_connections = pool_size + max_overflow
-    if total_connections > 50:
-        raise ValueError(f"Total possible connections ({total_connections}) exceeds recommended maximum of 50")
+    if total_connections > 20:
+        raise ValueError(f"Total possible connections ({total_connections}) exceeds post-incident maximum of 20 (INC-6e6288b6dac3 safety limit)")
 
     logger.info(f"Pool configuration validated: size={pool_size}, overflow={max_overflow}, "
                f"timeout={pool_timeout}s, recycle={pool_recycle}s")
@@ -120,7 +120,8 @@ def validate_pool_configuration():
 # Validate pool configuration on module import
 validate_pool_configuration()
 
-# Create SQLAlchemy engine with configurable connection pool settings
+# Create SQLAlchemy engine with ultra-conservative connection pool settings
+# Configuration hardened after INC-6e6288b6dac3 connection pool exhaustion incident
 engine = create_engine(
     settings.DATABASE_URL,
     pool_pre_ping=True,
