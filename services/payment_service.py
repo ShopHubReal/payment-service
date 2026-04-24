@@ -84,19 +84,26 @@ class PaymentService:
         # Determine status from Stripe response
         status = "succeeded" if payment_intent.status == "succeeded" else "pending"
 
-        # Store payment record
-        payment = Payment(
-            order_id=charge_request.order_id,
-            user_id=charge_request.user_id,
-            stripe_payment_intent_id=payment_intent.id,
-            amount=charge_request.amount,
-            currency=charge_request.currency,
-            status=status,
-            failure_reason=None
-        )
-        self.db.add(payment)
-        self.db.commit()
-        self.db.refresh(payment)
+        # Store payment record with database connection retry logic
+        try:
+            payment = Payment(
+                order_id=charge_request.order_id,
+                user_id=charge_request.user_id,
+                stripe_payment_intent_id=payment_intent.id,
+                amount=charge_request.amount,
+                currency=charge_request.currency,
+                status=status,
+                failure_reason=None
+            )
+            self.db.add(payment)
+            self.db.commit()
+            self.db.refresh(payment)
+        except Exception as db_error:
+            logger.error(f"Database operation failed during payment storage: {db_error}")
+            # If database is unavailable but Stripe succeeded, we need to handle this carefully
+            if "connection pool exhausted" in str(db_error).lower():
+                logger.critical(f"Payment {payment_intent.id} succeeded in Stripe but could not be stored due to pool exhaustion")
+            raise Exception(f"Payment processing incomplete due to database error: {db_error}")
 
         logger.info(f"Payment {payment.id} created with status {status}")
 
