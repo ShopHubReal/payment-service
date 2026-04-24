@@ -17,7 +17,7 @@ import time
 import logging
 import argparse
 import os
-from database import engine
+from database import engine, get_circuit_breaker_status
 
 # Configure logging
 logging.basicConfig(
@@ -72,12 +72,36 @@ def log_pool_metrics(metrics):
             f"Utilization: {metrics['utilization']:.1%}"
         )
 
+        # Also log circuit breaker status
+        try:
+            cb_status = get_circuit_breaker_status()
+            logger.info(
+                f"Circuit Breaker - "
+                f"State: {cb_status['state']}, "
+                f"Failures: {cb_status['failure_count']}/{cb_status['failure_threshold']}"
+            )
+        except Exception as e:
+            logger.warning(f"Unable to get circuit breaker status: {e}")
+
 
 def should_alert(metrics, threshold):
-    """Determine if we should send an alert based on pool utilization."""
+    """Determine if we should send an alert based on pool utilization and circuit breaker status."""
     if not metrics:
         return True, "Unable to check pool status"
 
+    # Check circuit breaker status first
+    try:
+        cb_status = get_circuit_breaker_status()
+        if cb_status['state'] == 'OPEN':
+            return True, f"Circuit breaker OPEN - Database connections unavailable"
+        elif cb_status['state'] == 'HALF_OPEN':
+            return True, f"Circuit breaker HALF_OPEN - Database recovery in progress"
+        elif cb_status['failure_count'] >= cb_status['failure_threshold'] * 0.8:
+            return True, f"Circuit breaker approaching threshold: {cb_status['failure_count']}/{cb_status['failure_threshold']} failures"
+    except Exception as e:
+        return True, f"Unable to check circuit breaker status: {e}"
+
+    # Check pool utilization
     if metrics['utilization'] >= threshold:
         return True, f"Pool utilization high: {metrics['utilization']:.1%}"
 
