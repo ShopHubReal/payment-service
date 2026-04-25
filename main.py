@@ -7,7 +7,7 @@ import logging
 from datetime import datetime
 
 from config import settings
-from database import init_db, engine
+from database import init_db, engine, get_circuit_breaker_status, log_pool_status
 from routers import payments, refunds, webhooks
 from models.schemas import HealthResponse
 
@@ -110,6 +110,54 @@ async def health_check() -> HealthResponse:
         database=db_status,
         stripe=stripe_status
     )
+
+
+@app.get(
+    "/health/circuit-breaker",
+    tags=["health"],
+    summary="Circuit breaker status",
+    description="Check database circuit breaker status and connection pool metrics"
+)
+async def circuit_breaker_status():
+    """
+    Circuit breaker and connection pool status endpoint.
+
+    Returns circuit breaker state and connection pool metrics for monitoring.
+    """
+    try:
+        # Get circuit breaker status
+        cb_status = get_circuit_breaker_status()
+
+        # Get pool status
+        pool = engine.pool
+        pool_status = {
+            "size": pool.size(),
+            "checked_out": pool.checkedout(),
+            "overflow": pool.overflow(),
+            "checked_in": pool.checkedin(),
+            "utilization": pool.checkedout() / max(pool.size() + pool.overflow(), 1)
+        }
+
+        return {
+            "timestamp": datetime.utcnow().isoformat(),
+            "circuit_breaker": cb_status,
+            "connection_pool": pool_status,
+            "pool_config": {
+                "pool_size": settings.DB_POOL_SIZE,
+                "max_overflow": settings.DB_MAX_OVERFLOW,
+                "pool_timeout": settings.DB_POOL_TIMEOUT,
+                "pool_recycle": settings.DB_POOL_RECYCLE
+            }
+        }
+    except Exception as e:
+        logger.error(f"Error getting circuit breaker status: {e}")
+        return JSONResponse(
+            status_code=500,
+            content={
+                "error": "Unable to retrieve circuit breaker status",
+                "detail": str(e) if settings.DEBUG else "Status check failed"
+            }
+        )
 
 
 # Include routers
