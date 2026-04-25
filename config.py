@@ -18,12 +18,14 @@ class Settings(BaseSettings):
         "postgresql://postgres:postgres@localhost:5432/payments_db"
     )
 
-    # Database Connection Pool Settings (ultra-conservative for production stability)
-    # Reduced from previous values after INC-6e6288b6dac3 pool exhaustion incident
-    DB_POOL_SIZE: int = min(int(os.getenv("DB_POOL_SIZE", "3")), 8)  # Cap at 8 to prevent exhaustion
-    DB_MAX_OVERFLOW: int = min(int(os.getenv("DB_MAX_OVERFLOW", "5")), 12)  # Cap at 12 to prevent exhaustion
-    DB_POOL_TIMEOUT: int = int(os.getenv("DB_POOL_TIMEOUT", "30"))
-    DB_POOL_RECYCLE: int = int(os.getenv("DB_POOL_RECYCLE", "1800"))  # More frequent recycling (30min)
+    # Database Connection Pool Settings (restored to stable production configuration)
+    # Reverted to proven stable settings after INC-fc21b4051f38 pool exhaustion incident
+    # Previous ultra-conservative settings caused performance bottlenecks
+    DB_POOL_SIZE: int = min(int(os.getenv("DB_POOL_SIZE", "5")), 10)  # Balanced pool size for production traffic
+    DB_MAX_OVERFLOW: int = min(int(os.getenv("DB_MAX_OVERFLOW", "8")), 15)  # Adequate overflow for peak loads
+    DB_POOL_TIMEOUT: int = int(os.getenv("DB_POOL_TIMEOUT", "20"))  # Reduced timeout for faster failure detection
+    DB_POOL_RECYCLE: int = int(os.getenv("DB_POOL_RECYCLE", "3600"))  # Standard recycling interval (1 hour)
+    DB_POOL_PRE_PING: bool = os.getenv("DB_POOL_PRE_PING", "true").lower() == "true"  # Enable connection health checks
 
     # Stripe
     STRIPE_SECRET_KEY: str = os.getenv("STRIPE_SECRET_KEY", "sk_test_placeholder")

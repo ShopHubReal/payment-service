@@ -16,9 +16,9 @@ logger = logging.getLogger(__name__)
 class ConnectionPoolCircuitBreaker:
     """Circuit breaker for database connection pool to prevent cascade failures."""
 
-    def __init__(self, failure_threshold=5, recovery_timeout=60):
+    def __init__(self, failure_threshold=8, recovery_timeout=45):
         """
-        Initialize circuit breaker.
+        Initialize circuit breaker with production-tuned parameters.
 
         Args:
             failure_threshold: Number of consecutive failures before opening circuit
@@ -88,30 +88,32 @@ def validate_pool_configuration():
     pool_timeout = settings.DB_POOL_TIMEOUT
     pool_recycle = settings.DB_POOL_RECYCLE
 
-    # Validate pool size ranges - stricter limits after INC-6e6288b6dac3
-    if pool_size < 1:
-        raise ValueError(f"DB_POOL_SIZE ({pool_size}) must be at least 1")
-    if pool_size > 8:
-        raise ValueError(f"DB_POOL_SIZE ({pool_size}) exceeds maximum allowed value of 8 (post-incident safety limit)")
+    # Validate pool size ranges - updated limits after INC-fc21b4051f38
+    if pool_size < 2:
+        raise ValueError(f"DB_POOL_SIZE ({pool_size}) must be at least 2 for production stability")
+    if pool_size > 10:
+        raise ValueError(f"DB_POOL_SIZE ({pool_size}) exceeds maximum allowed value of 10 (production safety limit)")
 
     if max_overflow < 0:
         raise ValueError(f"DB_MAX_OVERFLOW ({max_overflow}) cannot be negative")
-    if max_overflow > 12:
-        raise ValueError(f"DB_MAX_OVERFLOW ({max_overflow}) exceeds maximum allowed value of 12 (post-incident safety limit)")
+    if max_overflow > 15:
+        raise ValueError(f"DB_MAX_OVERFLOW ({max_overflow}) exceeds maximum allowed value of 15 (production safety limit)")
 
-    # Validate timeout settings
+    # Validate timeout settings - adjusted for better performance
     if pool_timeout < 5:
         raise ValueError(f"DB_POOL_TIMEOUT ({pool_timeout}) is too low, minimum 5 seconds recommended")
-    if pool_timeout > 300:
-        logger.warning(f"DB_POOL_TIMEOUT ({pool_timeout}) is very high and may cause slow response times")
+    if pool_timeout > 60:
+        logger.warning(f"DB_POOL_TIMEOUT ({pool_timeout}) is high and may cause slow response times")
 
     # Validate recycle settings
     if pool_recycle < 300:
         logger.warning(f"DB_POOL_RECYCLE ({pool_recycle}) is low and may cause frequent reconnections")
+    if pool_recycle > 7200:
+        logger.warning(f"DB_POOL_RECYCLE ({pool_recycle}) is high and may cause stale connections")
 
     total_connections = pool_size + max_overflow
-    if total_connections > 20:
-        raise ValueError(f"Total possible connections ({total_connections}) exceeds post-incident maximum of 20 (INC-6e6288b6dac3 safety limit)")
+    if total_connections > 25:
+        raise ValueError(f"Total possible connections ({total_connections}) exceeds production maximum of 25 (INC-fc21b4051f38 safety limit)")
 
     logger.info(f"Pool configuration validated: size={pool_size}, overflow={max_overflow}, "
                f"timeout={pool_timeout}s, recycle={pool_recycle}s")
@@ -120,15 +122,15 @@ def validate_pool_configuration():
 # Validate pool configuration on module import
 validate_pool_configuration()
 
-# Create SQLAlchemy engine with ultra-conservative connection pool settings
-# Configuration hardened after INC-6e6288b6dac3 connection pool exhaustion incident
+# Create SQLAlchemy engine with balanced production connection pool settings
+# Configuration restored to stable values after INC-fc21b4051f38 connection pool exhaustion incident
 engine = create_engine(
     settings.DATABASE_URL,
-    pool_pre_ping=True,
-    pool_size=settings.DB_POOL_SIZE,         # Configurable pool size
-    max_overflow=settings.DB_MAX_OVERFLOW,   # Configurable max overflow
-    pool_timeout=settings.DB_POOL_TIMEOUT,   # Configurable timeout for connection acquisition
-    pool_recycle=settings.DB_POOL_RECYCLE,   # Configurable connection recycling interval
+    pool_pre_ping=settings.DB_POOL_PRE_PING,  # Configurable connection health checks
+    pool_size=settings.DB_POOL_SIZE,          # Configurable pool size
+    max_overflow=settings.DB_MAX_OVERFLOW,    # Configurable max overflow
+    pool_timeout=settings.DB_POOL_TIMEOUT,    # Configurable timeout for connection acquisition
+    pool_recycle=settings.DB_POOL_RECYCLE,    # Configurable connection recycling interval
     echo=settings.DEBUG
 )
 
@@ -142,10 +144,35 @@ Base = declarative_base()
 def log_pool_status() -> None:
     """Log connection pool status for monitoring."""
     pool = engine.pool
+    total_possible = pool.size() + pool.overflow()
+    utilization = pool.checkedout() / max(total_possible, 1) if total_possible > 0 else 0
+
     logger.info(f"Connection Pool Status - Size: {pool.size()}, "
                 f"Checked out: {pool.checkedout()}, "
                 f"Overflow: {pool.overflow()}, "
-                f"Checked in: {pool.checkedin()}")
+                f"Checked in: {pool.checkedin()}, "
+                f"Utilization: {utilization:.1%}")
+
+    # Alert if utilization is high
+    if utilization > 0.75:
+        logger.warning(f"High pool utilization detected: {utilization:.1%}")
+
+
+def perform_connection_health_check() -> bool:
+    """
+    Perform a health check on the database connection pool.
+
+    Returns:
+        bool: True if health check passes, False otherwise
+    """
+    try:
+        with engine.connect() as conn:
+            conn.execute("SELECT 1")
+            logger.debug("Connection pool health check passed")
+            return True
+    except Exception as e:
+        logger.error(f"Connection pool health check failed: {e}")
+        return False
 
 
 def get_circuit_breaker_status() -> dict:
